@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor Ruang Server ESP32</title>
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    body {
+      background-color: #f1f5f9;
+      color: #1e293b;
+      padding: 20px;
+      transition: background-color 0.3s;
+    }
+
+    body.mode-freezing {
+      background-color: #e0f2fe;
+    }
+
+    body.mode-overheat {
+      background-color: #fee2e2;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    /* Header */
+    .header {
+      background: #ffffff;
+      padding: 18px 24px;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .header-title h1 {
+      font-size: 20px;
+      color: #0f172a;
+    }
+
+    .header-title p {
+      font-size: 13px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .badge {
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .badge-wait { background: #fef3c7; color: #92400e; }
+    .badge-wait .dot { background: #f59e0b; }
+
+    .badge-broker { background: #dbeafe; color: #1e40af; }
+    .badge-broker .dot { background: #2563eb; }
+
+    .badge-live { background: #dcfce7; color: #166534; }
+    .badge-live .dot { background: #16a34a; }
+
+    .badge-sim { background: #f3e8ff; color: #6b21a8; }
+    .badge-sim .dot { background: #9333ea; }
+
+    .btn {
+      border: none;
+      padding: 9px 15px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+
+    .btn:active { transform: scale(0.98); }
+
+    .btn-audio-on { background: #e0f2fe; color: #0369a1; }
+    .btn-audio-off { background: #e2e8f0; color: #475569; }
+    .btn-primary { background: #2563eb; color: #ffffff; }
+    .btn-primary:hover { background: #1d4ed8; }
+    .btn-preset { background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; }
+    .btn-preset:hover { background: #e2e8f0; }
+
+    /* Banner Darurat (Overheat & Kedinginan) */
+    .alert-banner {
+      display: none;
+      color: #ffffff;
+      padding: 18px 22px;
+      border-radius: 14px;
+      margin-bottom: 18px;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+    }
+
+    .alert-banner.show-overheat {
+      display: flex;
+      background: #dc2626;
+      box-shadow: 0 4px 14px rgba(220, 38, 38, 0.35);
+    }
+
+    .alert-banner.show-freezing {
+      display: flex;
+      background: #0284c7;
+      box-shadow: 0 4px 14px rgba(2, 132, 199, 0.35);
+    }
+
+    .alert-banner h2 {
+      font-size: 18px;
+      margin-bottom: 4px;
+    }
+
+    .alert-banner p {
+      font-size: 13px;
+      opacity: 0.95;
+    }
+
+    .btn-mute {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 700;
+      padding: 10px 18px;
+      border-radius: 9px;
+      border: none;
+      cursor: pointer;
+      font-size: 13px;
+    }
+
+    /* Slider Simulasi Suhu (Full Interactive & Draggable) */
+    .slider-card {
+      background: #ffffff;
+      padding: 18px 22px;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      margin-bottom: 18px;
+      border: 1px solid #e2e8f0;
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .slider-wrapper {
+      position: relative;
+      z-index: 20;
+      padding: 8px 0;
+    }
+
+    input[type="range"]#tempSlider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 12px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #0284c7 0%, #38bdf8 25%, #22c55e 45%, #22c55e 72%, #ef4444 100%);
+      outline: none;
+      cursor: grab;
+      touch-action: pan-y;
+    }
+
+    input[type="range"]#tempSlider:active {
+      cursor: grabbing;
+    }
+
+    input[type="range"]#tempSlider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid #0f172a;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      cursor: grab;
+    }
+
+    input[type="range"]#tempSlider::-moz-range-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #ffffff;
+      border: 4px solid #0f172a;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      cursor: grab;
+    }
+
+    .slider-ticks {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #64748b;
+      margin-top: 6px;
+      font-weight: 600;
+    }
+
+    .quick-test-btns {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+    }
+
+    /* 3 Kartu Utama */
+    .grid-cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    .card {
+      background: #ffffff;
+      padding: 20px;
+      border-radius: 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.05);
+      border: 2px solid transparent;
+    }
+
+    .card-label {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #64748b;
+      margin-bottom: 10px;
+    }
+
+    .status-text {
+      font-size: 24px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .status-normal { color: #16a34a; }
+    .status-critical { color: #dc2626; }
+    .status-freezing { color: #0284c7; }
+
+    .card-critical-border {
+      border-color: #ef4444;
+      background: #fef2f2;
+    }
+
+    .card-freezing-border {
+      border-color: #0284c7;
+      background: #f0f9ff;
+    }
+
+    .big-value {
+      font-size: 36px;
+      font-weight: 800;
+      color: #0f172a;
+      margin-bottom: 6px;
+    }
+
+    .sub-info {
+      font-size: 12px;
+      color: #64748b;
+      display: flex;
+      justify-content: space-between;
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    /* Grafik & Kontrol */
+    .grid-bottom {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+
+    @media (max-width: 768px) {
+      .grid-bottom {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    canvas {
+      width: 100%;
+      height: 210px;
+      display: block;
+      margin-top: 8px;
+    }
+
+    .control-group {
+      margin-top: 12px;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    input[type="number"], input[type="text"] {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 9px;
+      font-size: 14px;
+      outline: none;
+    }
+
+    input:focus {
+      border-color: #2563eb;
+    }
+
+    .preset-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 10px;
+      flex-wrap: wrap;
+    }
+
+    .info-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 9px;
+      padding: 11px 13px;
+      font-size: 12.5px;
+      color: #475569;
+      margin-top: 14px;
+      line-height: 1.55;
+    }
+
+    /* Pengaturan Topic & Log */
+    .topic-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 10px;
+      align-items: end;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 768px) {
+      .topic-row {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .log-box {
+      background: #0f172a;
+      color: #cbd5e1;
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      padding: 12px;
+      border-radius: 9px;
+      height: 110px;
+      overflow-y: auto;
+      margin-top: 12px;
+      line-height: 1.5;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Header -->
+    <div class="header">
+      <div class="header-title">
+        <h1>Monitor Ruang Server ESP32</h1>
+        <p>Kontrol Dua Arah: Slider Web &harr; Simulasi ESP32 Wokwi</p>
+      </div>
+      <div class="header-actions">
+        <span id="connBadge" class="badge badge-wait">
+          <span class="dot"></span>
+          <span id="connText">Menghubungkan ke Broker...</span>
+        </span>
+        <button id="btnAudio" class="btn btn-audio-on" onclick="toggleAudio()">
+          Suara Alarm: AKTIF
+        </button>
+      </div>
+    </div>
+
+    <!-- Banner Peringatan (Overheat / Kedinginan) -->
+    <div id="alertBanner" class="alert-banner">
+      <div>
+        <h2 id="alertTitle">PERINGATAN SUHU!</h2>
+        <p id="alertDesc">Suhu di luar batas aman.</p>
+      </div>
+      <button id="btnMuteWeb" class="btn-mute" onclick="muteWebAlarm()">
+        Matikan Suara Alarm (Mute)
+      </button>
+    </div>
+
+    <!-- Panel Slider Suhu Interaktif -->
+    <div class="slider-card">
+      <div class="slider-header">
+        <div>
+          <div class="card-label" style="margin-bottom:2px;">Slider Kontrol Suhu (-15&deg;C s/d 45&deg;C)</div>
+          <div style="font-size:13px; color:#64748b;">
+            Geser slider ini untuk langsung mengubah suhu, lampu LED, buzzer, dan layar Dot Matrix di <b>Wokwi</b>.
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <strong id="sliderReadout" style="font-size:20px; color:#0f172a;">26.5 &deg;C</strong>
+          <button id="btnSyncWokwi" class="btn btn-preset" style="display:none; border-color:#2563eb; color:#1d4ed8;" onclick="resumeWokwiSync()">
+            Kembalikan ke Sensor DHT22 Wokwi
+          </button>
+        </div>
+      </div>
+
+      <div class="slider-wrapper">
+        <input type="range" id="tempSlider" min="-15" max="45" step="0.5" value="26.5" />
+      </div>
+
+      <div class="slider-ticks">
+        <span>-15&deg;C (Beku)</span>
+        <span>0&deg;C (Batas Dingin)</span>
+        <span>25&deg;C (Aman)</span>
+        <span>30&deg;C (Batas Panas)</span>
+        <span>45&deg;C (Overheat)</span>
+      </div>
+
+      <div class="quick-test-btns">
+        <button class="btn btn-preset" style="border-color:#0284c7; color:#0369a1;" onclick="setSliderTemp(-5.0)">
+          Uji Kedinginan (-5.0&deg;C)
+        </button>
+        <button class="btn btn-preset" style="border-color:#16a34a; color:#15803d;" onclick="setSliderTemp(25.0)">
+          Kembali Normal (25.0&deg;C)
+        </button>
+        <button class="btn btn-preset" style="border-color:#dc2626; color:#b91c1c;" onclick="setSliderTemp(33.5)">
+          Uji Overheat (33.5&deg;C)
+        </button>
+      </div>
+    </div>
+
+    <!-- 3 Kartu Status Utama -->
+    <div class="grid-cards">
+      <!-- Kartu Kondisi -->
+      <div id="cardStatus" class="card">
+        <div class="card-label">Kondisi Ruangan</div>
+        <div id="statusText" class="status-text status-normal">NORMAL (AMAN)</div>
+        <div id="statusSub" style="font-size: 13px; color: #64748b;">
+          Suhu ruang server dalam batas aman.
+        </div>
+        <div class="sub-info">
+          <span>Panas: <strong id="lblHigh">&gt; 30.0&deg;C</strong></span>
+          <span>Dingin: <strong>&lt; 0.0&deg;C</strong></span>
+        </div>
+      </div>
+
+      <!-- Kartu Suhu -->
+      <div class="card">
+        <div class="card-label">Suhu Saat Ini</div>
+        <div id="tempValue" class="big-value">26.5 &deg;C</div>
+        <div style="font-size: 13px; color: #64748b;">
+          Sumber Aktif: <strong id="dataSourceLabel" style="color:#0f172a;">DHT22 Wokwi</strong>
+        </div>
+        <div class="sub-info">
+          <span>Perangkat: <strong id="deviceName">ESP32_ServerRoom</strong></span>
+        </div>
+      </div>
+
+      <!-- Kartu Kelembaban & Jam -->
+      <div class="card">
+        <div class="card-label">Kelembaban &amp; Jam WIB (NTP)</div>
+        <div id="humValue" class="big-value">60.0 %</div>
+        <div style="font-size: 13px; color: #64748b;">
+          Jam Server ESP32: <strong id="ntpTime" style="color:#0f172a;">--:--:--</strong>
+        </div>
+        <div class="sub-info">
+          <span>Terakhir Update: <strong id="lastSeen">-</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Grafik & Kontrol Batas Suhu -->
+    <div class="grid-bottom">
+      <!-- Grafik Suhu -->
+      <div class="card">
+        <div class="card-label">Grafik Perubahan Suhu (&deg;C)</div>
+        <canvas id="tempChart" width="500" height="210"></canvas>
+      </div>
+
+      <!-- Pengaturan Batas Suhu -->
+      <div class="card">
+        <div class="card-label">Atur Batas Suhu Panas ESP32</div>
+        <p style="font-size: 13px; color: #64748b;">
+          Nilai baru dikirim ke ESP32 dan disimpan permanen di memori NVS.
+        </p>
+
+        <div class="control-group">
+          <div class="input-row">
+            <input type="number" id="inputLimit" value="30" min="10" max="80" step="0.5" />
+            <button class="btn btn-primary" onclick="sendThreshold()">Kirim</button>
+          </div>
+
+          <div class="preset-row">
+            <button class="btn btn-preset" onclick="quickSetLimit(28)">28&deg;C</button>
+            <button class="btn btn-preset" onclick="quickSetLimit(30)">30&deg;C (Default)</button>
+            <button class="btn btn-preset" onclick="quickSetLimit(35)">35&deg;C</button>
+          </div>
+        </div>
+
+        <div class="info-box" id="hysteresisInfo">
+          <strong>Aturan Alarm Otomatis (Histeresis):</strong><br />
+          &bull; <b>Overheat:</b> Nyala &gt; 30.0&deg;C, mati otomatis saat &le; 28.0&deg;C.<br />
+          &bull; <b>Kedinginan:</b> Nyala &lt; 0.0&deg;C (minus), mati otomatis saat &ge; 2.0&deg;C.
+        </div>
+      </div>
+    </div>
+
+    <!-- Pengaturan Topic & Log -->
+    <div class="card">
+      <div class="card-label">Konfigurasi Topic MQTT &amp; Log Data</div>
+      <div class="topic-row">
+        <div>
+          <label style="font-size:12px; color:#64748b;">Topic Telemetry (Terima Data)</label>
+          <input type="text" id="inpTopicSub" value="ukk/server_room/najwa/telemetry" />
+        </div>
+        <div>
+          <label style="font-size:12px; color:#64748b;">Topic Command (Kirim Perintah)</label>
+          <input type="text" id="inpTopicPub" value="ukk/server_room/najwa/command" />
+        </div>
+        <button class="btn btn-primary" onclick="updateTopics()">Simpan Topic</button>
+      </div>
+
+      <div id="logBox" class="log-box"></div>
+    </div>
+  </div>
+
+  <script>
+    // ==========================================
+    // KONFIGURASI & VARIABEL GLOBAL
+    // ==========================================
+    const BROKER_URL = 'wss://broker.hivemq.com:8884/mqtt';
+    let topicSub = localStorage.getItem('sr_topic_sub') || 'ukk/server_room/najwa/telemetry';
+    let topicPub = localStorage.getItem('sr_topic_pub') || 'ukk/server_room/najwa/command';
+
+    let mqttClient = null;
+    let thresholdHigh = 30.0;
+    let thresholdLow  = 28.0;
+    const COLD_TRIGGER = 0.0;
+    const COLD_RESET   = 2.0;
+
+    let currentState = 'NORMAL';
+    let currentTemp  = 26.5;
+    let currentHum   = 60.0;
+
+    let audioEnabled = true;
+    let isWebMuted   = false;
+    let isWebSliderControlling = false;
+    let isDraggingSlider = false;
+    let lastPublishTime = 0;
+
+    const historyData = [];
+    const MAX_POINTS  = 24;
+
+    document.getElementById('inpTopicSub').value = topicSub;
+    document.getElementById('inpTopicPub').value = topicPub;
+
+    // ==========================================
+    // LOG & STATUS BADGE
+    // ==========================================
+    function addLog(text) {
+      const box = document.getElementById('logBox');
+      const now = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      box.innerHTML += `<div>[${now}] ${text}</div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setBadge(type, text) {
+      const badge = document.getElementById('connBadge');
+      const label = document.getElementById('connText');
+      badge.className = 'badge ' + type;
+      label.textContent = text;
+    }
+
+    // ==========================================
+    // SUARA ALARM WEB
+    // ==========================================
+    let audioCtx  = null;
+    let beepState = false;
+
+    function unlockAudio() {
+      if (!audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (AudioContext) audioCtx = new AudioContext();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume();
+      }
+    }
+
+    document.addEventListener('pointerdown', unlockAudio);
+
+    function playBeep(freqHz) {
+      if (!audioEnabled || isWebMuted || currentState === 'NORMAL') return;
+      unlockAudio();
+      if (!audioCtx) return;
+
+      const osc  = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = currentState === 'FREEZING' ? 'triangle' : 'square';
+      osc.frequency.setValueAtTime(freqHz, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.09, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.26);
+    }
+
+    setInterval(() => {
+      if (currentState !== 'NORMAL' && audioEnabled && !isWebMuted) {
+        beepState = !beepState;
+        if (beepState) {
+          const freq = currentState === 'FREEZING' ? 720 : 1250;
+          playBeep(freq);
+        }
+      } else {
+        beepState = false;
+      }
+    }, 550);
+
+    function toggleAudio() {
+      audioEnabled = !audioEnabled;
+      const btn = document.getElementById('btnAudio');
+      if (audioEnabled) {
+        unlockAudio();
+        btn.className = 'btn btn-audio-on';
+        btn.textContent = 'Suara Alarm: AKTIF';
+      } else {
+        btn.className = 'btn btn-audio-off';
+        btn.textContent = 'Suara Alarm: NONAKTIF';
+      }
+    }
+
+    function muteWebAlarm() {
+      isWebMuted = true;
+      document.getElementById('btnMuteWeb').textContent = 'Suara Alarm Web Disenyapkan';
+      addLog('Tombol Mute ditekan -> Suara alarm browser disenyapkan.');
+    }
+
+    // ==========================================
+    // EVALUASI HISTERESIS & UPDATE TAMPILAN
+    // ==========================================
+    function evaluateState(temp) {
+      if (temp > thresholdHigh) return 'CRITICAL';
+      if (temp < COLD_TRIGGER) return 'FREEZING';
+      if (currentState === 'CRITICAL' && temp <= thresholdLow) return 'NORMAL';
+      if (currentState === 'FREEZING' && temp >= COLD_RESET) return 'NORMAL';
+      return currentState;
+    }
+
+    function applyTemperatureReading(temp, hum, timeStr, sourceName, forcedStatus, recordHistory = true) {
+      currentTemp = temp;
+      currentHum  = hum;
+
+      const prevState = currentState;
+      currentState = forcedStatus ? forcedStatus : evaluateState(temp);
+
+      document.getElementById('tempValue').innerHTML = `${temp.toFixed(1)} &deg;C`;
+      document.getElementById('humValue').innerHTML  = `${hum.toFixed(1)} %`;
+      document.getElementById('ntpTime').textContent = timeStr;
+      document.getElementById('dataSourceLabel').textContent = sourceName;
+      document.getElementById('lastSeen').textContent = new Date().toLocaleTimeString('id-ID', { hour12: false });
+
+      if (!isDraggingSlider) {
+        document.getElementById('tempSlider').value = Math.max(-15, Math.min(45, temp));
+      }
+      document.getElementById('sliderReadout').innerHTML = `${temp.toFixed(1)} &deg;C`;
+
+      const cardStatus = document.getElementById('cardStatus');
+      const statusText = document.getElementById('statusText');
+      const statusSub  = document.getElementById('statusSub');
+      const banner     = document.getElementById('alertBanner');
+      const alertTitle = document.getElementById('alertTitle');
+      const alertDesc  = document.getElementById('alertDesc');
+
+      cardStatus.classList.remove('card-critical-border', 'card-freezing-border');
+      banner.classList.remove('show-overheat', 'show-freezing');
+      document.body.classList.remove('mode-overheat', 'mode-freezing');
+
+      if (currentState === 'CRITICAL') {
+        document.body.classList.add('mode-overheat');
+        cardStatus.classList.add('card-critical-border');
+        statusText.className = 'status-text status-critical';
+        statusText.textContent = 'BAHAYA (OVERHEAT)';
+        statusSub.textContent = `Suhu (${temp.toFixed(1)}°C) terlalu panas (> ${thresholdHigh.toFixed(1)}°C)!`;
+
+        banner.classList.add('show-overheat');
+        alertTitle.textContent = 'PERINGATAN OVERHEAT: SUHU TERLALU PANAS!';
+        alertDesc.innerHTML =
+          `Suhu saat ini <strong>${temp.toFixed(1)} &deg;C</strong>. Alarm akan otomatis mati jika suhu turun hingga <strong>&le; ${thresholdLow.toFixed(1)} &deg;C</strong>.`;
+
+        if (prevState !== 'CRITICAL') {
+          isWebMuted = false;
+          document.getElementById('btnMuteWeb').textContent = 'Matikan Suara Alarm (Mute)';
+          addLog(`ALARM OVERHEAT AKTIF! Suhu: ${temp.toFixed(1)}°C`);
+        }
+      } 
+      else if (currentState === 'FREEZING') {
+        document.body.classList.add('mode-freezing');
+        cardStatus.classList.add('card-freezing-border');
+        statusText.className = 'status-text status-freezing';
+        statusText.textContent = 'BAHAYA (KEDINGINAN)';
+        statusSub.textContent = `Suhu minus (${temp.toFixed(1)}°C) terlalu dingin (< 0.0°C)!`;
+
+        banner.classList.add('show-freezing');
+        alertTitle.textContent = 'PERINGATAN KEDINGINAN: SUHU MINUS / BEKU!';
+        alertDesc.innerHTML =
+          `Suhu turun hingga <strong>${temp.toFixed(1)} &deg;C</strong>! Alarm akan otomatis mati jika suhu naik kembali ke <strong>&ge; ${COLD_RESET.toFixed(1)} &deg;C</strong>.`;
+
+        if (prevState !== 'FREEZING') {
+          isWebMuted = false;
+          document.getElementById('btnMuteWeb').textContent = 'Matikan Suara Alarm (Mute)';
+          addLog(`ALARM KEDINGINAN AKTIF! Suhu minus: ${temp.toFixed(1)}°C`);
+        }
+      } 
+      else {
+        isWebMuted = false;
+        statusText.className = 'status-text status-normal';
+        statusText.textContent = 'NORMAL (AMAN)';
+        statusSub.textContent = 'Suhu ruang server kembali normal. Alarm mati.';
+
+        if (prevState !== 'NORMAL') {
+          addLog(`Suhu kembali NORMAL (${temp.toFixed(1)}°C) -> Alarm otomatis dimatikan.`);
+        }
+      }
+
+      if (recordHistory) {
+        historyData.push({ time: timeStr, temp: temp });
+        if (historyData.length > MAX_POINTS) historyData.shift();
+        drawChart();
+      }
+    }
+
+    // ==========================================
+    // KIRIM SUHU DARI SLIDER KE ESP32 WOKWI
+    // ==========================================
+    function publishSimulatedTempToESP32(val) {
+      if (mqttClient && mqttClient.connected) {
+        const payload = JSON.stringify({ sim_temp: val });
+        mqttClient.publish(topicPub, payload);
+      }
+    }
+
+    const tempSliderEl = document.getElementById('tempSlider');
+
+    tempSliderEl.addEventListener('pointerdown', () => { isDraggingSlider = true; });
+    window.addEventListener('pointerup', () => { isDraggingSlider = false; });
+
+    function handleSliderInput(valStr, isFinal) {
+      unlockAudio();
+      const val = parseFloat(valStr);
+      if (isNaN(val)) return;
+
+      isWebSliderControlling = true;
+      document.getElementById('btnSyncWokwi').style.display = 'inline-block';
+
+      const nowStr = new Date().toLocaleTimeString('id-ID', { hour12: false });
+      applyTemperatureReading(val, currentHum, nowStr, 'Kontrol Slider Web -> Wokwi', null, isFinal);
+
+      // Throttle pengiriman MQTT saat digeser cepat, kirim pasti saat dilepas (isFinal)
+      const now = Date.now();
+      if (isFinal || now - lastPublishTime > 180) {
+        lastPublishTime = now;
+        publishSimulatedTempToESP32(val);
+        if (isFinal) {
+          addLog(`Suhu ${val.toFixed(1)}°C dikirim ke ESP32 Wokwi.`);
+        }
+      }
+    }
+
+    tempSliderEl.addEventListener('input', (e) => handleSliderInput(e.target.value, false));
+    tempSliderEl.addEventListener('change', (e) => handleSliderInput(e.target.value, true));
+
+    function setSliderTemp(val) {
+      tempSliderEl.value = val;
+      handleSliderInput(val, true);
+    }
+
+    function resumeWokwiSync() {
+      isWebSliderControlling = false;
+      document.getElementById('btnSyncWokwi').style.display = 'none';
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topicPub, JSON.stringify({ sim_mode: 'dht' }));
+      }
+      addLog('Perintah dikirim: ESP32 kembali membaca sensor fisik DHT22 di Wokwi.');
+    }
+
+    // ==========================================
+    // GRAFIK GARIS (SUHU MINUS S/D PANAS)
+    // ==========================================
+    function drawChart() {
+      const canvas = document.getElementById('tempChart');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      ctx.clearRect(0, 0, w, h);
+
+      const padLeft   = 44;
+      const padRight  = 16;
+      const padTop    = 18;
+      const padBottom = 28;
+      const plotW = w - padLeft - padRight;
+      const plotH = h - padTop - padBottom;
+
+      const minVal = -15;
+      const maxVal = 45;
+
+      ctx.font = '11px Segoe UI, sans-serif';
+      ctx.fillStyle = '#64748b';
+      ctx.strokeStyle = '#e2e8f0';
+      ctx.lineWidth = 1;
+
+      for (let v = -15; v <= 45; v += 15) {
+        const y = padTop + plotH - ((v - minVal) / (maxVal - minVal)) * plotH;
+        ctx.beginPath();
+        ctx.moveTo(padLeft, y);
+        ctx.lineTo(w - padRight, y);
+        ctx.stroke();
+        ctx.fillText(v + '°', 6, y + 4);
+      }
+
+      const clampedHigh = Math.max(minVal, Math.min(maxVal, thresholdHigh));
+      const yHigh = padTop + plotH - ((clampedHigh - minVal) / (maxVal - minVal)) * plotH;
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, yHigh);
+      ctx.lineTo(w - padRight, yHigh);
+      ctx.stroke();
+      ctx.fillStyle = '#dc2626';
+      ctx.fillText(`Panas >${thresholdHigh.toFixed(0)}°C`, padLeft + 6, yHigh - 4);
+      ctx.restore();
+
+      const yCold = padTop + plotH - ((0 - minVal) / (maxVal - minVal)) * plotH;
+      ctx.save();
+      ctx.strokeStyle = '#0284c7';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padLeft, yCold);
+      ctx.lineTo(w - padRight, yCold);
+      ctx.stroke();
+      ctx.fillStyle = '#0284c7';
+      ctx.fillText(`Dingin <0°C`, padLeft + 6, yCold + 12);
+      ctx.restore();
+
+      if (historyData.length === 0) return;
+
+      let lineColor = '#16a34a';
+      if (currentState === 'CRITICAL') lineColor = '#dc2626';
+      else if (currentState === 'FREEZING') lineColor = '#0284c7';
+
+      ctx.strokeStyle = lineColor;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+
+      historyData.forEach((pt, i) => {
+        const x = padLeft + (historyData.length === 1 ? plotW / 2 : (i / (historyData.length - 1)) * plotW);
+        const clampedT = Math.max(minVal, Math.min(maxVal, pt.temp));
+        const y = padTop + plotH - ((clampedT - minVal) / (maxVal - minVal)) * plotH;
+
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      historyData.forEach((pt, i) => {
+        const x = padLeft + (historyData.length === 1 ? plotW / 2 : (i / (historyData.length - 1)) * plotW);
+        const clampedT = Math.max(minVal, Math.min(maxVal, pt.temp));
+        const y = padTop + plotH - ((clampedT - minVal) / (maxVal - minVal)) * plotH;
+
+        let dotColor = '#16a34a';
+        if (pt.temp > thresholdHigh) dotColor = '#dc2626';
+        else if (pt.temp < COLD_TRIGGER) dotColor = '#0284c7';
+
+        ctx.fillStyle = dotColor;
+        ctx.beginPath();
+        ctx.arc(x, y, 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (i === 0 || i === historyData.length - 1 || i % 5 === 0) {
+          ctx.fillStyle = '#64748b';
+          ctx.font = '10px Segoe UI, sans-serif';
+          ctx.fillText(pt.time.slice(0, 5), x - 14, h - 8);
+        }
+      });
+    }
+
+    // ==========================================
+    // KIRIM BATAS SUHU KE ESP32 (MQTT PUBLISH)
+    // ==========================================
+    function applyThresholdUI(val) {
+      thresholdHigh = val;
+      thresholdLow  = val - 2.0;
+      document.getElementById('lblHigh').innerHTML = `&gt; ${thresholdHigh.toFixed(1)}&deg;C`;
+      document.getElementById('hysteresisInfo').innerHTML =
+        `<strong>Aturan Alarm Otomatis (Histeresis):</strong><br />` +
+        `&bull; <b>Overheat:</b> Nyala &gt; ${thresholdHigh.toFixed(1)}&deg;C, mati otomatis saat &le; ${thresholdLow.toFixed(1)}&deg;C.<br />` +
+        `&bull; <b>Kedinginan:</b> Nyala &lt; 0.0&deg;C (minus), mati otomatis saat &ge; 2.0&deg;C.`;
+      drawChart();
+    }
+
+    function sendThreshold() {
+      const val = parseFloat(document.getElementById('inputLimit').value);
+      if (isNaN(val) || val < 10 || val > 80) {
+        alert('Masukkan batas suhu antara 10°C sampai 80°C.');
+        return;
+      }
+      applyThresholdUI(val);
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topicPub, String(val));
+        addLog(`Perintah dikirim ke ESP32 [${topicPub}] -> Batas panas baru: ${val.toFixed(1)}°C`);
+      } else {
+        addLog(`Batas panas lokal diubah ke ${val.toFixed(1)}°C.`);
+      }
+    }
+
+    function quickSetLimit(val) {
+      document.getElementById('inputLimit').value = val;
+      sendThreshold();
+    }
+
+    // ==========================================
+    // KONEKSI MQTT BROKER (WSS HIVEMQ)
+    // ==========================================
+    function connectMQTT() {
+      if (typeof mqtt === 'undefined') {
+        setBadge('badge-sim', 'Mode Offline / Slider Aktif');
+        return;
+      }
+
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (e) {}
+      }
+
+      setBadge('badge-wait', 'Menghubungkan ke Broker...');
+      addLog(`Menghubungkan ke ${BROKER_URL}...`);
+
+      const clientId = 'WebServerRoom_' + Math.random().toString(16).slice(2, 10);
+      mqttClient = mqtt.connect(BROKER_URL, {
+        clientId: clientId,
+        clean: true,
+        connectTimeout: 10000,
+        reconnectPeriod: 3000
+      });
+
+      mqttClient.on('connect', () => {
+        setBadge('badge-broker', 'Broker Terhubung (Menunggu Wokwi)');
+        addLog('Terhubung ke broker HiveMQ!');
+        mqttClient.subscribe(topicSub, (err) => {
+          if (!err) addLog(`Berlangganan topic: ${topicSub}`);
+        });
+      });
+
+      mqttClient.on('message', (topic, payload) => {
+        if (topic === topicSub) {
+          try {
+            const data = JSON.parse(payload.toString());
+            setBadge('badge-live', 'Live Terhubung ke Wokwi');
+            document.getElementById('deviceName').textContent = data.device || 'ESP32_ServerRoom';
+
+            if (!isDraggingSlider) {
+              const statusFromEsp = String(data.status || '').toUpperCase();
+              const sourceText = data.source === 'WEB_SLIDER'
+                ? 'Tersinkron: Web Slider <-> ESP32 Wokwi'
+                : 'Sensor DHT22 Wokwi (Live)';
+
+              if (data.source === 'WEB_SLIDER') {
+                isWebSliderControlling = true;
+                document.getElementById('btnSyncWokwi').style.display = 'inline-block';
+              } else {
+                isWebSliderControlling = false;
+                document.getElementById('btnSyncWokwi').style.display = 'none';
+              }
+
+              applyTemperatureReading(
+                parseFloat(data.temp),
+                parseFloat(data.hum),
+                data.time || '--:--:--',
+                sourceText,
+                ['NORMAL', 'CRITICAL', 'FREEZING'].includes(statusFromEsp) ? statusFromEsp : null,
+                true
+              );
+            }
+          } catch (e) {
+            addLog('Format JSON tidak valid: ' + payload.toString());
+          }
+        }
+      });
+
+      mqttClient.on('reconnect', () => {
+        setBadge('badge-wait', 'Menghubungkan ulang...');
+      });
+    }
+
+    function updateTopics() {
+      const newSub = document.getElementById('inpTopicSub').value.trim();
+      const newPub = document.getElementById('inpTopicPub').value.trim();
+      if (!newSub || !newPub) return;
+
+      topicSub = newSub;
+      topicPub = newPub;
+      localStorage.setItem('sr_topic_sub', topicSub);
+      localStorage.setItem('sr_topic_pub', topicPub);
+      addLog('Topic diperbarui. Menghubungkan ulang...');
+      connectMQTT();
+    }
+
+    drawChart();
+    connectMQTT();
+  </script>
+</body>
+</html>
